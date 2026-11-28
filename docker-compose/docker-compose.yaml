@@ -97,6 +97,9 @@ services:
       ORGKEEP_OWNER_LAST_NAME: Martin
       # Creates the demo orgs, their members and catalogs (catalog secrets prod-demo-secret and sandbox-demo-secret)
       ORGKEEP_DEMO_ENABLED: "true"
+      # Orgkeep's default password policy (12 characters) would break the demo accounts, all "password": a real
+      # installation keeps the default minimum of 12
+      ORGKEEP_LOGIN_PASSWORD_MIN_LENGTH: "0"
 
       # The public URL of the dashboard: Orgkeep creates the orgkeep-dashboard client from it (redirect
       # http://localhost:8284/*) and repairs it at each startup. Keycloak generates its secret, nobody configures it

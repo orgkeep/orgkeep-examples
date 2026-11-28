@@ -159,4 +159,6 @@ What this demo leaves out, and a real deployment needs:
   [configuration reference](https://orgkeep.org/docs/latest/reference/configuration/)), and set
   `ORGKEEP_OWNER_TEMPORARY_PASSWORD` to `true` (the default) so that the realm owner chooses a password at the first
   login;
-- a real SMTP server (`ORGKEEP_SMTP_*`).
+- a real SMTP server (`ORGKEEP_SMTP_*`);
+- the default password policy (`ORGKEEP_LOGIN_PASSWORD_MIN_LENGTH` unset, or `12`): this demo turns it off so the
+  fixed demo accounts (all `password`) keep working.
