@@ -123,8 +123,9 @@ services:
       keycloak:
         condition: service_healthy
     healthcheck:
-      # healthy once Orgkeep has created the realm demo: the demo APIs read its keys at startup
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/keycloak/8080 && echo -e 'GET /realms/demo HTTP/1.1\r\nHost: localhost:8280\r\nConnection: close\r\n\r\n' >&3 && cat <&3 | grep -q '200 OK'"]
+      # ready once the bootstrap is done (the realm demo exists: the demo APIs read its keys at startup) and the
+      # OIDC tenants reached Keycloak. Health is served on the management port 9000, not on 8284 (like Keycloak)
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && echo -e 'GET /q/health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 && cat <&3 | grep -q '200 OK'"]
       interval: 5s
       timeout: 5s
       retries: 30

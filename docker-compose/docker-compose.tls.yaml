@@ -1,0 +1,72 @@
+# ============================================================
+# TLS variant of the demo: a reverse proxy (Caddy, self-signed certificate) in front of Keycloak and Orgkeep. The
+# tested reference for the proxy snippets of the production deployment guide:
+# https://orgkeep.org/docs/latest/deploy/production/
+#
+#   docker compose -f docker-compose.yaml -f docker-compose.tls.yaml up -d --build
+#
+# - the dashboard: https://dashboard.localhost:8443 (realm-owner / password)
+# - Keycloak (login, admin console): https://login.localhost:8443
+#
+# "*.localhost" resolves to the host automatically in modern browsers: no /etc/hosts entry needed.
+#
+# Caddy's certificate is self-signed (tls internal in the Caddyfile next to this file): the browser shows a
+# certificate warning for both hosts, once each. To trust it instead, after the first start:
+#
+#   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .
+#
+# and import root.crt as a trusted root in the browser or the OS.
+#
+# At startup, the orgkeep logs show three WARNs from ProductionSettingsCheck (demo enabled, Swagger UI login, weak
+# password policy). Expected here, not a bug: this demo keeps every demo setting on while using an https dashboard
+# URL, which is exactly the signal the check looks for. A real deployment turns these settings off (see the guide's
+# "Never in production" section).
+#
+# The base ports (8280, 8284) stay published in this variant too: reaching the dashboard directly on
+# http://localhost:8284 is a quick way to see the login-origin WARN fire (its resolved origin no longer matches the
+# https ORGKEEP_DASHBOARD_URL set below).
+#
+# Needs an Orgkeep image built from a version that contains issue #37 (health on port 9000, forwarded headers on by
+# default): see the orgkeep healthcheck in docker-compose.yaml for the same requirement.
+# ============================================================
+
+services:
+
+  caddy:
+    image: caddy:2.9
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      orgkeep:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+
+  keycloak:
+    environment:
+      KC_HOSTNAME: https://login.localhost:8443
+      KC_PROXY_HEADERS: xforwarded
+
+  orgkeep:
+    environment:
+      ORGKEEP_DASHBOARD_URL: https://dashboard.localhost:8443
+      ORGKEEP_KEYCLOAK_PUBLIC_URL: https://login.localhost:8443
+
+  greetings-api-spring:
+    environment:
+      KEYCLOAK_ISSUER: https://login.localhost:8443/realms/demo
+
+  greetings-api-vertx:
+    environment:
+      KEYCLOAK_ISSUER: https://login.localhost:8443/realms/demo
+
+  gateway-go:
+    environment:
+      KEYCLOAK_ISSUER: https://login.localhost:8443/realms/demo
+
+volumes:
+  caddy_data:
