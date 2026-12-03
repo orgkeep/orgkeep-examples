@@ -148,6 +148,36 @@ ORGKEEP_VERSION=0.2.0-SNAPSHOT docker compose up -d --build
 (The compose runs `ghcr.io/orgkeep/orgkeep`, the core and the dashboard; `ghcr.io/orgkeep/orgkeep-core` is the image
 of the API alone.)
 
+## With TLS behind a reverse proxy
+
+```
+docker compose -f docker-compose.yaml -f docker-compose.tls.yaml up -d --build
+```
+
+Adds Caddy, with a self-signed certificate, in front of Keycloak and Orgkeep: the dashboard on
+https://dashboard.localhost:8443, Keycloak on https://login.localhost:8443. `*.localhost` resolves to the host
+automatically in modern browsers, no `/etc/hosts` entry needed. It is the tested reference for the proxy snippets of
+the [production deployment guide](https://orgkeep.org/docs/latest/deploy/production/).
+
+The certificate is self-signed: the browser warns once for each host. To trust it instead, after the first start:
+
+```
+docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .
+```
+
+and import `root.crt` as a trusted root.
+
+At startup, the `orgkeep` logs show three WARNs (demo enabled, Swagger UI login, weak password policy): expected
+here, since this variant keeps every demo setting on while using an `https` dashboard URL. See
+`docker-compose.tls.yaml` and the guide's "Never in production" section.
+
+The base ports (`8280`, `8284`) stay published in this variant too: reaching the dashboard directly on
+http://localhost:8284 (instead of through Caddy) is a quick way to see the login-origin WARN fire, since that origin
+no longer matches the `https` `ORGKEEP_DASHBOARD_URL` used by this variant.
+
+> This variant needs an `orgkeep` image built from a version that already has the health endpoint on port 9000 (see
+> the `orgkeep` healthcheck above): an older image never reports healthy.
+
 ## Going further
 
 What this demo leaves out, and a real deployment needs:
