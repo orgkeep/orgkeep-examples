@@ -21,6 +21,8 @@
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <vertx.version>5.2.1</vertx.version>
+        <!-- the library that reads the token, https://github.com/orgkeep/orgkeep-token -->
+        <orgkeep-token.version>0.1.0</orgkeep-token.version>
         <main.class>org.orgkeep.demo.greetings.GreetingsApi</main.class>
     </properties>
 
@@ -31,6 +33,14 @@
                 <groupId>io.vertx</groupId>
                 <artifactId>vertx-stack-depchain</artifactId>
                 <version>${vertx.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- the version of the test dependencies -->
+            <dependency>
+                <groupId>org.junit</groupId>
+                <artifactId>junit-bom</artifactId>
+                <version>5.12.2</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -47,10 +57,26 @@
             <groupId>io.vertx</groupId>
             <artifactId>vertx-auth-oauth2</artifactId>
         </dependency>
+        <!-- reads the token: features, pools, parameters, organisation, and counts the calls (no Vert.x module) -->
+        <dependency>
+            <groupId>org.orgkeep</groupId>
+            <artifactId>orgkeep-token</artifactId>
+            <version>${orgkeep-token.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <version>3.5.4</version>
+            </plugin>
             <!-- mvn compile exec:java: runs the main class, without packaging -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
