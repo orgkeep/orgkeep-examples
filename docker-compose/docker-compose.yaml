@@ -7,7 +7,8 @@
 # - Orgkeep (dashboard, and the API under /api) on http://localhost:8284 (realm-owner / password)
 # - Keycloak on http://localhost:8280 (admin console: admin / admin), realm "demo"
 # - Mailpit on http://localhost:8025: the invitation emails
-# - the demo APIs: greetings-api-spring on 8290, greetings-api-vertx on 8291, gateway-go on 8292
+# - the demo APIs: greetings-api-spring on 8290, greetings-api-vertx on 8291, gateway-go on 8292,
+#   greetings-api-quarkus on 8293
 #
 # A demo, not a production setup: fixed passwords and secrets, plain HTTP, Keycloak exposed directly.
 # ============================================================
@@ -33,7 +34,7 @@ services:
 
   # Keycloak in production mode (start, not start-dev), with the orgkeep theme added (image built by orgkeep-theme)
   keycloak:
-    image: ghcr.io/orgkeep/orgkeep-keycloak:${ORGKEEP_VERSION:-0.1.0}
+    image: ghcr.io/orgkeep/orgkeep-keycloak:${ORGKEEP_VERSION:-0.4.0}
     restart: unless-stopped
     command: start
     environment:
@@ -72,7 +73,7 @@ services:
   # API alone, without the dashboard: image ghcr.io/orgkeep/orgkeep-core, port 8282, without
   # ORGKEEP_DASHBOARD_URL (see README.md)
   orgkeep:
-    image: ghcr.io/orgkeep/orgkeep:${ORGKEEP_VERSION:-0.1.0}
+    image: ghcr.io/orgkeep/orgkeep:${ORGKEEP_VERSION:-0.4.0}
     restart: unless-stopped
     environment:
       # Admin API and OIDC go through the internal network
@@ -166,6 +167,20 @@ services:
       CATALOG_CLIENT_SECRET: prod-demo-secret
     ports:
       - "8291:8291"
+    depends_on:
+      orgkeep:
+        condition: service_healthy
+
+  greetings-api-quarkus:
+    build: ../greetings-api-quarkus
+    image: ghcr.io/orgkeep/greetings-api-quarkus:demo
+    restart: unless-stopped
+    environment:
+      KEYCLOAK_ISSUER: http://localhost:8280/realms/demo
+      KEYCLOAK_URL: http://keycloak:8080/realms/demo
+      CATALOG_CLIENT_SECRET: prod-demo-secret
+    ports:
+      - "8293:8293"
     depends_on:
       orgkeep:
         condition: service_healthy
