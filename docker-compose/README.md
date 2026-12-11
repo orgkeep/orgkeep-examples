@@ -23,17 +23,18 @@ is ready.
 | `mailpit` | http://localhost:8025 | Catches every email of the realm (invitations, password resets) |
 | `greetings-api-spring` | http://localhost:8290/greetings | A demo API of a realm owner, Spring Boot |
 | `greetings-api-vertx` | http://localhost:8291/greetings | The same API in Vert.x |
+| `greetings-api-quarkus` | http://localhost:8293/greetings | The same API in Quarkus |
 | `gateway-go` | http://localhost:8292/greetings | A demo API gateway in Go, in front of `greetings-api-spring` (phantom token) |
 
 Images:
 - `ghcr.io/orgkeep/orgkeep` (core + dashboard) and `ghcr.io/orgkeep/orgkeep-keycloak` (Keycloak + theme) are
   pulled from the GitHub Container Registry;
-- the three demo APIs are built from the folders next to this one (`build:` in the compose file).
+- the demo APIs are built from the folders next to this one (`build:` in the compose file).
 
-The Orgkeep version is `ORGKEEP_VERSION`, by default the latest release (`0.1.0`):
+The Orgkeep version is `ORGKEEP_VERSION`, by default the latest release (`0.4.0`):
 
 ```
-ORGKEEP_VERSION=0.1.0 docker compose up -d --build
+ORGKEEP_VERSION=0.4.0 docker compose up -d --build
 ```
 
 ## Accounts
@@ -49,7 +50,7 @@ Realm `demo`, every password is `password`:
 | `emma` | Emma Roux, team `accounting` of `acme` | Every feature of `billing` |
 
 Keycloak admin console: `admin` / `admin` (realm `master`). The realm owner can also open the console of the realm
-`demo` only, from the **Login client** page of the dashboard.
+`demo` only, from the **Configuration** page of the dashboard, tab **Applications**.
 
 ## Try the demo APIs
 
@@ -70,11 +71,27 @@ Keycloak admin console: `admin` / `admin` (realm `master`). The realm owner can 
 
    The answer says how the token was verified (`"verification": "jwt (offline)"`), its size, Paul's rights in the
    catalog `prod` (`billing:search`, `shop:write`...) and his quotas (`prod.billing.search`...). Same on 8291
-   (Vert.x) and 8292 (through the gateway, header `X-Gateway-Token: passthrough`).
+   (Vert.x), 8293 (Quarkus) and 8292 (through the gateway, header `X-Gateway-Token: passthrough`).
 
-3. Switch to lightweight tokens: in the dashboard, as `realm-owner`, **Login client** page, turn on
-   **Lightweight tokens**. Ask for a new token (step 1) and call again:
-   - 8290 and 8291 answer `"verification": "introspection"`: a token of about 800 bytes instead of about 1 900,
+3. Call an endpoint protected by a feature and counted against the quota pools of the token. Paul has two pools on
+   `billing:search`: `/` (200 a day, shared with his whole organisation) and `/sales` (50 a day, his team):
+
+   ```
+   for i in $(seq 1 51); do
+     curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8290/billing/search -H "Authorization: Bearer $TOKEN"
+   done
+   ```
+
+   Fifty `200`, then a `429` (with a `Retry-After`) whose body names the full pool, `"fullPools": ["/sales"]`.
+   Emma, whose team has no pool of its own, still gets a `200` on `/billing/search`; she gets a `403` on
+   `/shop/search` (her team does not give the feature `shop:search`). On `/shop/search`, Paul's pool of the
+   organisation is soft (100 a day): past 100 the calls stay `200`, with a growing `"overage"`. Every API keeps its
+   own counters (8290, 8291 and 8293; 8292 goes to those of 8290). How an API does it:
+   [Integrating your applications and APIs](https://orgkeep.org/docs/latest/guides/integrators/).
+
+4. Switch to lightweight tokens: in the dashboard, as `realm-owner`, **Configuration** page, tab
+   **Tokens**, turn on **Lightweight tokens**. Ask for a new token (step 1) and call again, the counted endpoints included (the counters go on):
+   - 8290, 8291 and 8293 answer `"verification": "introspection"`: a token of about 800 bytes instead of about 1 900,
      the same rights, read by introspection;
    - 8292 answers `X-Gateway-Token: introspection`, then `cache`: the gateway swapped the lightweight token for the
      full one, and the API behind it verified the full one offline.
@@ -84,7 +101,8 @@ The APIs introspect with the credentials of the catalog `prod`, whose secret is 
 catalog) breaks them until their `CATALOG_CLIENT_SECRET` / `CATALOG_SECRETS` is changed in `docker-compose.yaml`.
 
 More about each one in its README: [`greetings-api-spring`](../greetings-api-spring),
-[`greetings-api-vertx`](../greetings-api-vertx), [`gateway-go`](../gateway-go).
+[`greetings-api-vertx`](../greetings-api-vertx), [`greetings-api-quarkus`](../greetings-api-quarkus),
+[`gateway-go`](../gateway-go).
 
 ## The API of Orgkeep
 
@@ -142,7 +160,7 @@ cd orgkeep-theme && docker build -t ghcr.io/orgkeep/orgkeep-keycloak:$(mvn -q he
 Then start the compose with that version, for example:
 
 ```
-ORGKEEP_VERSION=0.2.0-SNAPSHOT docker compose up -d --build
+ORGKEEP_VERSION=0.5.0-SNAPSHOT docker compose up -d --build
 ```
 
 (The compose runs `ghcr.io/orgkeep/orgkeep`, the core and the dashboard; `ghcr.io/orgkeep/orgkeep-core` is the image
