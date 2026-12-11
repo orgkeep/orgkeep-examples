@@ -6,7 +6,8 @@
 
     <!--
       Builds every demo API at once (mvn package here). An aggregator only, not a parent: each demo is a complete
-      project of its own, with its own parent (Spring Boot) or none (Vert.x), and builds alone from its folder.
+      project of its own, with its own parent (Spring Boot), a Quarkus BOM or none (Vert.x), and builds alone from its
+      folder.
       docker-compose/ is not a Maven module.
     -->
     <groupId>org.orgkeep.demo</groupId>
@@ -26,5 +27,6 @@
     <modules>
         <module>greetings-api-spring</module>
         <module>greetings-api-vertx</module>
+        <module>greetings-api-quarkus</module>
     </modules>
 </project>
