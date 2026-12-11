@@ -8,6 +8,7 @@ import io.vertx.ext.auth.authentication.TokenCredentials;
 import io.vertx.ext.auth.oauth2.OAuth2Auth;
 import io.vertx.ext.auth.JWTOptions;
 import io.vertx.ext.auth.oauth2.OAuth2Options;
+import org.orgkeep.token.LightweightMarker;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -106,7 +107,7 @@ public class TokenVerifier {
         }
         try {
             JsonObject payload = new JsonObject(new String(Base64.getUrlDecoder().decode(parts[1]), StandardCharsets.UTF_8));
-            return Boolean.TRUE.equals(payload.getValue("lightweight"));
+            return LightweightMarker.isMarked(payload.getMap());
         } catch (RuntimeException e) {
             return false;
         }

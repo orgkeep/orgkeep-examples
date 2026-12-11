@@ -46,6 +46,78 @@ The marker is read before the token is verified, which is safe because both ways
 lightweight token breaks its signature (the offline way refuses it); adding it to a forged token sends it to
 Keycloak, which answers `"active": false` (checked: an unsigned token carrying the marker gets a `401`).
 
+## Feature-protected endpoints
+
+Two endpoints, each needing a feature of the catalog `prod` (the role `<product>:<feature>` in
+`resource_access.prod.roles`):
+
+| Endpoint | Feature |
+|---|---|
+| `GET /billing/search` | `billing:search` |
+| `GET /shop/search` | `shop:search` |
+
+The checks come in this order: no valid token `401`, the feature missing `403` (nothing is counted), no organisation in
+the token `403` (`{"error": "no_organisation"}`), a pool the library cannot read with the policy `REFUSE` `403`
+(`{"error": "unreadable_pool"}`), a hard pool full `429`, then the work. Vert.x has no annotation for
+this: [`GreetingsApi`](src/main/java/org/orgkeep/demo/greetings/GreetingsApi.java) checks the feature itself with
+`token.catalog("prod").hasFeature("billing", "search")`.
+
+## The library
+
+The token is read by [orgkeep-token](https://github.com/orgkeep/orgkeep-token) (the core module `orgkeep-token`, on
+Maven Central, plain Java with no dependency), which reads claims a framework has already verified. There is no Vert.x
+module: the example keeps the few lines that convert the verified claims (`JsonObject`) to plain `Map` / `List`
+([`Claims`](src/main/java/org/orgkeep/demo/greetings/Claims.java)) and the verification itself
+([`TokenVerifier`](src/main/java/org/orgkeep/demo/greetings/TokenVerifier.java)). The version is the property
+`orgkeep-token.version` of the [`pom.xml`](pom.xml).
+
+```xml
+<dependency>
+    <groupId>org.orgkeep</groupId>
+    <artifactId>orgkeep-token</artifactId>
+    <version>${orgkeep-token.version}</version>
+</dependency>
+```
+
+## Counting against the pools
+
+Orgkeep does not count usage: it puts the pools in the token (`prod.billing.search`, `prod.shop.search`...) and the API
+counts. `QuotaCounter` of the library applies the "all" strategy of the documentation: check every hard pool; if one is
+full, answer `429` with `Retry-After` and count nothing; otherwise count every pool, and record the overage of the soft
+pools.
+
+- The counter key is `(organisation, catalog, product, feature, pool, UTC period)`, for example
+  `acme/prod/billing/search//:2026-12-10`. The organisation is the first alias of the `organization` claim of the
+  verified token; catalog, product and feature are constants, never taken from the request.
+- The counters are in the `InMemoryCounterStore` of the library, under one lock (the check and the increments are one
+  atomic step). The lock is short and never waits on I/O, so it is acceptable on the event loop. An API with several
+  instances implements `CounterStore` over a store shared by all of them (Redis, a database).
+- The call is counted before the work, a failure afterwards is not refunded.
+- Reading is lenient: a pool without a valid `quota` or with an unknown `cycle` is not counted and is listed under
+  `skipped`, with its reason (`NO_QUOTA`, `UNKNOWN_CYCLE`...). `new QuotaCounter(store, clock, SkippedPools.REFUSE)`
+  refuses the call instead, with a `403` `{"error": "unreadable_pool", "skipped": [...]}` (the quota information of the token is
+  unusable, retrying will not help).
+- A feature without a claim (a permission) answers `200` with no pools.
+- The Vert.x JSON types are converted to plain `Map` / `List` (`Claims.toJava`) before the library reads them.
+
+Try it with Paul (`scope=openid prod`), who has two pools on `billing:search` (`/` 200 a day, `/sales` 50 a day): fifty
+calls give `200`, the 51st a `429` with `"fullPools": ["/sales"]`.
+
+```
+for i in $(seq 1 51); do
+  curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $TOKEN" http://localhost:8291/billing/search
+done
+```
+
+On `/shop/search` the pool of the organisation is soft (100 a day): past 100, the calls still answer `200`, with
+`"overage"` growing in the pool. The same code serves full and lightweight tokens.
+
+## Parameters
+
+The parameters of a product are in `prod.<product>.params` and the same for the whole organisation. The endpoints
+return them as they are in `"params"` (`{}` when there are none). The demo seed has no parameters: in the dashboard,
+add a parameter with a default value to `prod/billing`, then ask for a new token.
+
 ## Run it
 
 The demo of Orgkeep must run: `mvn quarkus:dev` in `orgkeep-dashboard` (Keycloak on 8280, dashboard on 8284), or the
@@ -65,7 +137,7 @@ tokens.
    tokens), `KEYCLOAK_URL` (the realm as the API reaches it, for its keys and the introspection: the issuer by
    default, an internal URL in Docker), `CATALOG` (`prod`), `PORT` (`8291`).
 3. Requests 1 and 2 of [`greetings.http`](greetings.http): a full token, `"verification": "jwt (offline)"`.
-4. In the dashboard, **Login client** page, turn on **Lightweight tokens**. Requests 1 and 2 again, with a new token:
+4. In the dashboard, **Configuration** page, tab **Tokens**, turn on **Lightweight tokens**. Requests 1 and 2 again, with a new token:
    `"verification": "introspection"`, the same rights, a smaller header.
 
 In the demo compose, the API already runs on 8291, with the secret the demo sets on the catalog `prod`
@@ -75,6 +147,8 @@ In the demo compose, the API already runs on 8291, with the secret the demo sets
 
 - [`TokenVerifier`](src/main/java/org/orgkeep/demo/greetings/TokenVerifier.java): the choice by the marker, the two
   providers, the cache.
-- [`GreetingsApi`](src/main/java/org/orgkeep/demo/greetings/GreetingsApi.java): the main class, the router and
-  `GET /greetings`. The claims come from the attributes of the user (`accessToken`) offline, from its principal (the
+- [`Claims`](src/main/java/org/orgkeep/demo/greetings/Claims.java): the conversion of the verified claims for the
+  library, which does the rest (features, pools, parameters, counters).
+- [`GreetingsApi`](src/main/java/org/orgkeep/demo/greetings/GreetingsApi.java): the main class, the router,
+  `GET /greetings` and the two counted endpoints. The claims come from the attributes of the user (`accessToken`) offline, from its principal (the
   answer of the introspection) otherwise.
