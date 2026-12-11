@@ -1,15 +1,14 @@
 package org.orgkeep.demo.greetings;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.orgkeep.token.OrgkeepToken;
+import org.orgkeep.token.spring.SpringOrgkeepTokens;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.oauth2.server.resource.authentication.AbstractOAuth2TokenAuthenticationToken;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -22,7 +21,7 @@ import java.util.TreeMap;
 public class GreetingsController {
     private final String catalog;
 
-    public GreetingsController(@Value("${demo.catalog}") String catalog) {
+    public GreetingsController(@Value("${orgkeep.token.catalog}") String catalog) {
         this.catalog = catalog;
     }
 
@@ -38,24 +37,15 @@ public class GreetingsController {
                     Map<String, Object> quotasAndParams) { }
 
     @GetMapping("/greetings")
-    Greeting greet(Authentication authentication, HttpServletRequest request) {
-        // JwtAuthenticationToken for a JWT, BearerTokenAuthentication after an introspection: both give the claims
-        Map<String, Object> claims = ((AbstractOAuth2TokenAuthenticationToken<?>) authentication).getTokenAttributes();
-        String verification = authentication instanceof JwtAuthenticationToken ? "jwt (offline)" : "introspection";
+    Greeting greet(OrgkeepToken token, Authentication authentication, HttpServletRequest request) {
+        // the claims of the JWT (full token) or of the introspection answer (lightweight token), read the same way
+        Map<String, Object> claims = token.claims();
+        String verification = SpringOrgkeepTokens.introspected(authentication) ? "introspection" : "jwt (offline)";
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
 
         return new Greeting("Hello " + claims.get("preferred_username"), verification,
-                header == null ? 0 : header.length(), catalogRoles(claims), catalogClaims(claims));
-    }
-
-    /** resource_access.&lt;catalog&gt;.roles: nested JSON objects come as maps, either way. */
-    private List<String> catalogRoles(Map<String, Object> claims) {
-        if (claims.get("resource_access") instanceof Map<?, ?> resourceAccess
-                && resourceAccess.get(catalog) instanceof Map<?, ?> catalogAccess
-                && catalogAccess.get("roles") instanceof Collection<?> roles) {
-            return roles.stream().map(String::valueOf).sorted().toList();
-        }
-        return List.of();
+                header == null ? 0 : header.length(), List.copyOf(token.catalog(catalog).roles()),
+                catalogClaims(claims));
     }
 
     /** The flat claims of the catalog, named after it: "prod.billing", "prod.billing.search"... sorted by name. */

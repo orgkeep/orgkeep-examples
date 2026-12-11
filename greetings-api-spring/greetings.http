@@ -2,7 +2,7 @@
 
 ### 1. A token of Paul, for the catalogs prod and sandbox, as an application of the realm owner gets it.
 # The login client of the demo realm is "demo" (the realm name); the password grant is on for the demo only.
-# Full or lightweight, depending on the "Lightweight tokens" switch of the login client (dashboard, Login client page).
+# Full or lightweight, depending on the "Lightweight tokens" switch of the login client (dashboard, Configuration page, tab Tokens).
 POST http://localhost:8280/realms/demo/protocol/openid-connect/token
 Content-Type: application/x-www-form-urlencoded
 
@@ -21,3 +21,27 @@ Content-Type: application/x-www-form-urlencoded
 Authorization: Basic prod {{catalogSecret}}
 
 token={{token}}
+
+### 4. A feature-protected endpoint: needs billing:search. Counted against the pools of the token (/ and /sales for Paul).
+GET http://localhost:8290/billing/search
+Authorization: Bearer {{token}}
+
+### 5. Paul on shop:search: the pool of the organisation is soft, past its quota the answer stays 200 with an overage.
+GET http://localhost:8290/shop/search
+Authorization: Bearer {{token}}
+
+### 6. A token of Emma (team accounting): billing:search yes (200, the pool /), shop:search no (403).
+POST http://localhost:8280/realms/demo/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=password&client_id=demo&username=emma&password=password&scope=openid prod
+
+> {% client.global.set("tokenEmma", response.body.access_token); %}
+
+###
+GET http://localhost:8290/billing/search
+Authorization: Bearer {{tokenEmma}}
+
+###
+GET http://localhost:8290/shop/search
+Authorization: Bearer {{tokenEmma}}
