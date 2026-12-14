@@ -1,19 +1,28 @@
-# TLS reverse proxy for the Orgkeep demo (see docker-compose.tls.yaml, next to this file, for how it is used and
-# what it warns about).
+# TLS reverse proxy for the Orgkeep demo (see docker-compose.tls.yaml, next to this file, for how it is used).
+#
+# Two TLS hops: the browser to Caddy (certificate signed by Caddy's own local CA, "tls internal"), and Caddy to
+# Keycloak and Orgkeep, which listen in HTTPS on 8443 with a certificate of the internal CA of the demo. Caddy
+# verifies them against that CA (tls_trust_pool), it does not skip the check.
 #
 # Caddy sends X-Forwarded-For, X-Forwarded-Proto and X-Forwarded-Host by default, but not X-Forwarded-Port: added
 # explicitly below, since 8443 is not the default HTTPS port and Orgkeep would otherwise resolve 443.
 
 https://dashboard.localhost:8443 {
 	tls internal
-	reverse_proxy orgkeep:8284 {
+	reverse_proxy https://orgkeep:8443 {
 		header_up X-Forwarded-Port 8443
+		transport http {
+			tls_trust_pool file /certs/ca/ca.crt
+		}
 	}
 }
 
 https://login.localhost:8443 {
 	tls internal
-	reverse_proxy keycloak:8080 {
+	reverse_proxy https://keycloak:8443 {
 		header_up X-Forwarded-Port 8443
+		transport http {
+			tls_trust_pool file /certs/ca/ca.crt
+		}
 	}
 }

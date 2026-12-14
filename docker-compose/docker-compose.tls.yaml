@@ -1,6 +1,6 @@
 # ============================================================
-# TLS variant of the demo: a reverse proxy (Caddy, self-signed certificate) in front of Keycloak and Orgkeep. The
-# tested reference for the proxy snippets of the production deployment guide:
+# TLS variant of the demo: every hop is encrypted, and verified against an internal certificate authority (CA).
+# The tested reference for the proxy snippets of the production deployment guide:
 # https://orgkeep.org/docs/latest/deploy/production/
 #
 #   docker compose -f docker-compose.yaml -f docker-compose.tls.yaml up -d --build
@@ -10,27 +10,47 @@
 #
 # "*.localhost" resolves to the host automatically in modern browsers: no /etc/hosts entry needed.
 #
-# Caddy's certificate is self-signed (tls internal in the Caddyfile next to this file): the browser shows a
-# certificate warning for both hosts, once each. To trust it instead, after the first start:
+# The hops:
+# - browser to Caddy: the certificate of Caddy itself ("tls internal" in the Caddyfile next to this file), signed by
+#   Caddy's own local CA, which the browser does not know: it shows a certificate warning for both hosts, once each.
+#   To trust it instead, after the first start:
 #
-#   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .
+#     docker compose -f docker-compose.yaml -f docker-compose.tls.yaml cp caddy:/data/caddy/pki/authorities/local/root.crt .
 #
-# and import root.crt as a trusted root in the browser or the OS.
+#   and import root.crt as a trusted root in the browser or the OS;
+# - Caddy to Keycloak and to Orgkeep, Orgkeep to Keycloak, the demo APIs and the gateway to Keycloak, Keycloak to
+#   PostgreSQL: TLS, with the certificates of the internal CA. The one-shot service "certs" makes them
+#   (generate-certs.sh) into named volumes: "ca" (the CA certificate and a Java trust store, public, mounted by every
+#   service that verifies a certificate) and one volume per component for its own certificate and private key
+#   (keycloak_cert, orgkeep_cert, postgres_cert), mounted read-only by that component only.
+#   "docker compose -f docker-compose.yaml -f docker-compose.tls.yaml down -v" removes the volumes: the next start
+#   makes new ones.
+#
+# Not in TLS: the calls to the demo APIs (8290 to 8293) and the gateway to its API, which stay a local demo in HTTP, and
+# the emails to Mailpit.
+#
+# The plain HTTP ports are closed: Keycloak and Orgkeep only listen in HTTPS, and the ports 8280 and 8284 published
+# by the base file are removed ("!reset" needs Docker Compose 2.24 or later). Keycloak and Orgkeep are only reachable
+# through Caddy, on 8443.
 #
 # At startup, the orgkeep logs show three WARNs from ProductionSettingsCheck (demo enabled, Swagger UI login, weak
 # password policy). Expected here, not a bug: this demo keeps every demo setting on while using an https dashboard
 # URL, which is exactly the signal the check looks for. A real deployment turns these settings off (see the guide's
 # "Never in production" section).
-#
-# The base ports (8280, 8284) stay published in this variant too: reaching the dashboard directly on
-# http://localhost:8284 is a quick way to see the login-origin WARN fire (its resolved origin no longer matches the
-# https ORGKEEP_DASHBOARD_URL set below).
-#
-# Needs an Orgkeep image built from a version that contains issue #37 (health on port 9000, forwarded headers on by
-# default): see the orgkeep healthcheck in docker-compose.yaml for the same requirement.
 # ============================================================
 
 services:
+
+  # Makes the certificates once (and again only if they are missing, broken or about to expire), then exits
+  certs:
+    image: postgres:16     # only for openssl: already pulled for the database, so nothing more to download
+    entrypoint: ["sh", "/generate-certs.sh"]
+    volumes:
+      - ./generate-certs.sh:/generate-certs.sh:ro
+      - ca:/certs/ca
+      - keycloak_cert:/certs/keycloak
+      - orgkeep_cert:/certs/orgkeep
+      - postgres_cert:/certs/postgres
 
   caddy:
     image: caddy:2.9
@@ -40,33 +60,118 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
+      - ca:/certs/ca:ro
     depends_on:
+      certs:
+        condition: service_completed_successfully
       orgkeep:
         condition: service_healthy
       keycloak:
         condition: service_healthy
 
+  # TLS on the connections from the network (hostssl in pg_hba.conf), with its own certificate. The local socket,
+  # used by the healthcheck, stays open.
+  postgres:
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/tls/server.crt
+      - -c
+      - ssl_key_file=/certs/tls/server.key
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+    volumes:
+      - postgres_cert:/certs/tls:ro
+      - ./pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+
   keycloak:
     environment:
       KC_HOSTNAME: https://login.localhost:8443
       KC_PROXY_HEADERS: xforwarded
+      # Keycloak only listens in HTTPS (8443), with its certificate of the internal CA
+      KC_HTTP_ENABLED: "false"
+      KC_HTTPS_CERTIFICATE_FILE: /certs/tls/server.crt
+      KC_HTTPS_CERTIFICATE_KEY_FILE: /certs/tls/server.key
+      # verify-full: TLS, the certificate signed by the CA, and its name matching the host "postgres"
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak?sslmode=verify-full&sslrootcert=/certs/ca/ca.crt
+      # The management port (9000) follows the main port to HTTPS by default: kept in HTTP, so the healthcheck of the
+      # base file keeps working. It is not published.
+      KC_HTTP_MANAGEMENT_SCHEME: http
+    # no more plain port 8280: Keycloak is reached through Caddy
+    ports: !reset []
+    volumes:
+      - ca:/certs/ca:ro
+      - keycloak_cert:/certs/tls:ro
+    depends_on:
+      certs:
+        condition: service_completed_successfully
 
   orgkeep:
     environment:
       ORGKEEP_DASHBOARD_URL: https://dashboard.localhost:8443
       ORGKEEP_KEYCLOAK_PUBLIC_URL: https://login.localhost:8443
+      # Orgkeep to Keycloak: HTTPS, verified against the CA (the TLS configuration "keycloak", used by the admin
+      # client and by the two OIDC tenants)
+      KEYCLOAK_URL: https://keycloak:8443
+      QUARKUS_TLS_KEYCLOAK_TRUST_STORE_PEM_CERTS: /certs/ca/ca.crt
+      QUARKUS_KEYCLOAK_ADMIN_CLIENT_TLS_CONFIGURATION_NAME: keycloak
+      QUARKUS_OIDC_TLS_TLS_CONFIGURATION_NAME: keycloak
+      QUARKUS_OIDC_DASHBOARD_TLS_TLS_CONFIGURATION_NAME: keycloak
+      # Orgkeep only listens in HTTPS (8443), with its certificate of the internal CA. The health port 9000 stays HTTP
+      QUARKUS_HTTP_SSL_CERTIFICATE_FILES: /certs/tls/server.crt
+      QUARKUS_HTTP_SSL_CERTIFICATE_KEY_FILES: /certs/tls/server.key
+      QUARKUS_HTTP_INSECURE_REQUESTS: disabled
+    # no more plain port 8284: the dashboard is reached through Caddy
+    ports: !reset []
+    volumes:
+      - ca:/certs/ca:ro
+      - orgkeep_cert:/certs/tls:ro
+    depends_on:
+      certs:
+        condition: service_completed_successfully
 
+  # The demo APIs reach Keycloak in HTTPS (keys, introspection). The three JVMs trust the CA through a trust store
+  # (made by generate-certs.sh), the Go gateway through SSL_CERT_FILE.
   greetings-api-spring:
     environment:
       KEYCLOAK_ISSUER: https://login.localhost:8443/realms/demo
+      KEYCLOAK_URL: https://keycloak:8443/realms/demo
+      JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/certs/ca/truststore.p12 -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit
+    volumes:
+      - ca:/certs/ca:ro
 
   greetings-api-vertx:
     environment:
       KEYCLOAK_ISSUER: https://login.localhost:8443/realms/demo
+      KEYCLOAK_URL: https://keycloak:8443/realms/demo
+      JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/certs/ca/truststore.p12 -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit
+    volumes:
+      - ca:/certs/ca:ro
+
+  greetings-api-quarkus:
+    environment:
+      KEYCLOAK_ISSUER: https://login.localhost:8443/realms/demo
+      KEYCLOAK_URL: https://keycloak:8443/realms/demo
+      JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/certs/ca/truststore.p12 -Djavax.net.ssl.trustStoreType=PKCS12 -Djavax.net.ssl.trustStorePassword=changeit
+    volumes:
+      - ca:/certs/ca:ro
 
   gateway-go:
     environment:
       KEYCLOAK_ISSUER: https://login.localhost:8443/realms/demo
+      KEYCLOAK_URL: https://keycloak:8443/realms/demo
+      SSL_CERT_FILE: /certs/ca/ca.crt
+    volumes:
+      - ca:/certs/ca:ro
 
 volumes:
   caddy_data:
+  ca:
+  keycloak_cert:
+  orgkeep_cert:
+  postgres_cert:
