@@ -166,41 +166,74 @@ ORGKEEP_VERSION=0.5.0-SNAPSHOT docker compose up -d --build
 (The compose runs `ghcr.io/orgkeep/orgkeep`, the core and the dashboard; `ghcr.io/orgkeep/orgkeep-core` is the image
 of the API alone.)
 
-## With TLS behind a reverse proxy
+## With TLS on every hop
 
 ```
 docker compose -f docker-compose.yaml -f docker-compose.tls.yaml up -d --build
 ```
 
-Adds Caddy, with a self-signed certificate, in front of Keycloak and Orgkeep: the dashboard on
-https://dashboard.localhost:8443, Keycloak on https://login.localhost:8443. `*.localhost` resolves to the host
-automatically in modern browsers, no `/etc/hosts` entry needed. It is the tested reference for the proxy snippets of
-the [production deployment guide](https://orgkeep.org/docs/latest/deploy/production/).
-
-The certificate is self-signed: the browser warns once for each host. To trust it instead, after the first start:
+Still one command, nothing to install or generate by hand. Adds Caddy in front of Keycloak and Orgkeep: the
+dashboard on https://dashboard.localhost:8443, Keycloak on https://login.localhost:8443. `*.localhost` resolves to
+the host automatically in modern browsers, no `/etc/hosts` entry needed. Every hop is encrypted, and verified against
+an internal certificate authority (CA):
 
 ```
-docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .
+browser --TLS--> Caddy --TLS--> Keycloak --TLS--> PostgreSQL
+                       \--TLS--> Orgkeep --TLS--> Keycloak
+demo APIs, gateway --TLS--> Keycloak
 ```
 
-and import `root.crt` as a trusted root.
+It is the tested reference for the [production deployment guide](https://orgkeep.org/docs/latest/deploy/production/).
+The plain ports are closed: Keycloak and Orgkeep only listen in HTTPS, `8280` and `8284` are no longer published
+(this needs Docker Compose 2.24 or later): Keycloak and Orgkeep are only reachable through Caddy, on `8443`.
+
+Left out, since this is a local demo: the calls to the demo APIs (`8290` to `8293`) and from the gateway to its API
+stay in HTTP, and so do the emails to Mailpit.
+
+**Certificates.** The one-shot service `certs` runs `generate-certs.sh` and writes into named volumes: `ca` (the CA
+certificate and a Java trust store, public, mounted by every service that verifies a certificate) and one volume
+per component for its certificate and private key (`keycloak_cert`, `orgkeep_cert`, `postgres_cert`), mounted by
+that component only. They hold an internal CA and one certificate per component (`keycloak`, `orgkeep`, `postgres`),
+valid for ten years. The key of the CA is thrown away once they are signed, and each private key is readable by the
+user of its container only. A restart keeps the files while they are valid. To make new ones, remove the volumes:
+`docker compose -f docker-compose.yaml -f docker-compose.tls.yaml down -v` (the database goes with it, the next start
+creates a new realm). The demo APIs trust the CA through a Java trust store made by the same script
+(`JAVA_TOOL_OPTIONS`), the Go gateway through `SSL_CERT_FILE`. PostgreSQL accepts only TLS connections from the
+network (`hostssl` in `pg_hba.conf`) and Keycloak checks its certificate (`sslmode=verify-full`). If `certs` fails on
+`-jdktrust`, your cached `postgres:16` image is old: `docker compose pull postgres`.
+
+**Caddy's certificate.** The one the browser sees is made by Caddy itself, signed by Caddy's own local CA, which the
+browser does not know: it warns once for each host. To trust it instead, after the first start:
+
+```
+docker compose -f docker-compose.yaml -f docker-compose.tls.yaml cp caddy:/data/caddy/pki/authorities/local/root.crt .
+```
+
+and import `root.crt` as a trusted root in the browser or the OS.
+
+**A token in this variant.** The issuer is now `https://login.localhost:8443/realms/demo`, so the token URL of
+[Try the demo APIs](#try-the-demo-apis) becomes:
+
+```
+TOKEN=$(curl -s --cacert root.crt https://login.localhost:8443/realms/demo/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=demo -d username=paul -d password=password \
+  -d "scope=openid prod" | jq -r .access_token)
+```
+
+With `curl -k` instead of `--cacert root.crt` if you did not copy Caddy's root. The demo APIs are called the same
+way, in HTTP, on `8290` to `8293`. If `curl` cannot resolve `login.localhost` on your system (some do not resolve
+`*.localhost` outside the browser), add `--resolve login.localhost:8443:127.0.0.1`.
 
 At startup, the `orgkeep` logs show three WARNs (demo enabled, Swagger UI login, weak password policy): expected
 here, since this variant keeps every demo setting on while using an `https` dashboard URL. See
 `docker-compose.tls.yaml` and the guide's "Never in production" section.
 
-The base ports (`8280`, `8284`) stay published in this variant too: reaching the dashboard directly on
-http://localhost:8284 (instead of through Caddy) is a quick way to see the login-origin WARN fire, since that origin
-no longer matches the `https` `ORGKEEP_DASHBOARD_URL` used by this variant.
-
-> This variant needs an `orgkeep` image built from a version that already has the health endpoint on port 9000 (see
-> the `orgkeep` healthcheck above): an older image never reports healthy.
-
 ## Going further
 
 What this demo leaves out, and a real deployment needs:
-- **TLS** in front of Keycloak and Orgkeep (a reverse proxy), and `KC_HOSTNAME` / `ORGKEEP_KEYCLOAK_PUBLIC_URL` set to
-  the public HTTPS URL;
+- **TLS on every hop**, as in the [TLS variant](#with-tls-on-every-hop) (except the demo APIs and the emails), but
+  with certificates from your own CA or a public one, and `KC_HOSTNAME` / `ORGKEEP_KEYCLOAK_PUBLIC_URL` set to the
+  public HTTPS URL: see the [production deployment guide](https://orgkeep.org/docs/latest/deploy/production/);
 - **secrets** out of the compose file: Keycloak admin, database;
 - **no demo data** (`ORGKEEP_DEMO_ENABLED` unset): set `ORGKEEP_DASHBOARD_URL` to the public URL of the dashboard (the
   client is created by Orgkeep, see the

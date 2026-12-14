@@ -1,5 +1,5 @@
 # Builds every push to main and every pull request: the Java example APIs (the aggregator pom), and checks that the
-# demo compose file is valid. The Go gateway is not built here.
+# demo compose file and its TLS variant are valid. The Go gateway is not built here.
 name: Build
 
 on:
@@ -33,4 +33,8 @@ jobs:
       # Parses the file and resolves its variables, without pulling or starting anything
       - name: Check the demo compose file
         run: docker compose config --quiet
+        working-directory: docker-compose
+
+      - name: Check the TLS variant of the demo compose file
+        run: docker compose -f docker-compose.yaml -f docker-compose.tls.yaml config --quiet
         working-directory: docker-compose
