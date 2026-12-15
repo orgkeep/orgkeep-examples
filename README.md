@@ -3,10 +3,9 @@
 Everything to try Orgkeep: a demo stack to run it, and APIs of a realm owner protected by Orgkeep, what an
 integrator writes.
 
-> Orgkeep is an **early preview (0.x)**: ready to be tried, including in production behind a reverse proxy (see the
-> [production deployment guide](https://orgkeep.org/docs/latest/deploy/production/)). The demo stack below is not a
-> production setup. Known limitations in the [README of Orgkeep](https://github.com/orgkeep/orgkeep#readme); feedback
-> welcome in the issues.
+> Orgkeep is an **early preview (0.x)**: ready to be tried and evaluated, not yet for production: it will be
+> production-ready with its 1.0. The demo stack below is not a production setup. Known limitations in the
+> [README of Orgkeep](https://github.com/orgkeep/orgkeep#readme); feedback welcome in the issues.
 
 ## Demo stack
 
