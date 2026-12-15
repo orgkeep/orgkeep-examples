@@ -21,7 +21,7 @@
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- the Quarkus version of Orgkeep itself -->
-        <quarkus.platform.version>3.40.1</quarkus.platform.version>
+        <quarkus.platform.version>4.0.2</quarkus.platform.version>
         <compiler-plugin.version>3.16.0</compiler-plugin.version>
         <surefire-plugin.version>3.7.0</surefire-plugin.version>
         <!-- the library that reads the token, https://github.com/orgkeep/orgkeep-token -->
