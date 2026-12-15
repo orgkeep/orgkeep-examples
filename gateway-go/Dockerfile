@@ -2,7 +2,7 @@
 #   docker build -t ghcr.io/orgkeep/gateway-go .
 # (the demo compose builds it with docker compose up --build)
 
-FROM golang:1.25-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /build
 # the dependencies first, in their own layer: downloaded again only when go.mod changes
 COPY go.mod go.sum ./
