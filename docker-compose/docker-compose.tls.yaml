@@ -43,7 +43,7 @@ services:
 
   # Makes the certificates once (and again only if they are missing, broken or about to expire), then exits
   certs:
-    image: postgres:16     # only for openssl: already pulled for the database, so nothing more to download
+    image: postgres:19     # only for openssl: already pulled for the database, so nothing more to download
     entrypoint: ["sh", "/generate-certs.sh"]
     volumes:
       - ./generate-certs.sh:/generate-certs.sh:ro
