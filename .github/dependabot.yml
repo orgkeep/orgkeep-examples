@@ -4,6 +4,9 @@
 # a major update has its own.
 # The ghcr.io/orgkeep images of docker-compose/ use ${ORGKEEP_VERSION} and stay a manual bump with each release;
 # Dependabot only follows the third-party images (postgres, mailpit, caddy).
+# All the APIs target Java 25, and the JDK is part of the tag of the maven and eclipse-temurin images (a Java major
+# can come hidden in a tag seen as minor, e.g. 3.9-eclipse-temurin-25 to 3.10.0-eclipse-temurin-27): the JDK changes
+# by hand, with the pom of each API. For maven, the Maven version itself is a manual bump too.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -44,6 +47,11 @@ updates:
     groups:
       docker:
         update-types: [minor, patch]
+    ignore:
+      - dependency-name: "eclipse-temurin"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "maven"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: docker-compose
     directory: /docker-compose
