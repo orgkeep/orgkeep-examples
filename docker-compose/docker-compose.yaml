@@ -134,7 +134,7 @@ services:
 
   # Catches every email of the realm (same image as compose-devservices.yml of the core)
   mailpit:
-    image: axllent/mailpit:v1.31.3
+    image: axllent/mailpit:v1.35.0
     restart: unless-stopped
     ports:
       - "8025:8025"
