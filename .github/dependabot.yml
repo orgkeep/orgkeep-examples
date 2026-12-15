@@ -1,0 +1,54 @@
+# The actions of the workflows are pinned to a commit (a tag can be moved): Dependabot opens a pull request when a
+# new version is out, with the new commit and its tag in the comment.
+# Same monthly rhythm for the other ecosystems: the minor and patch updates of one ecosystem come in one pull request,
+# a major update has its own.
+# The ghcr.io/orgkeep images of docker-compose/ use ${ORGKEEP_VERSION} and stay a manual bump with each release;
+# Dependabot only follows the third-party images (postgres, mailpit, caddy).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        update-types: [minor, patch]
+
+  # the aggregator pom lists the three Java APIs as modules: Dependabot reads them from here
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 5
+    groups:
+      maven:
+        update-types: [minor, patch]
+
+  - package-ecosystem: gomod
+    directory: /gateway-go
+    schedule:
+      interval: monthly
+    groups:
+      gomod:
+        update-types: [minor, patch]
+
+  # the base images of the Dockerfile of each API and of the gateway
+  - package-ecosystem: docker
+    directories:
+      - /gateway-go
+      - /greetings-api-quarkus
+      - /greetings-api-spring
+      - /greetings-api-vertx
+    schedule:
+      interval: monthly
+    groups:
+      docker:
+        update-types: [minor, patch]
+
+  - package-ecosystem: docker-compose
+    directory: /docker-compose
+    schedule:
+      interval: monthly
+    groups:
+      docker-compose:
+        update-types: [minor, patch]
