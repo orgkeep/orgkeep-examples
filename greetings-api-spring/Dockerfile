@@ -2,7 +2,7 @@
 #   docker build -t ghcr.io/orgkeep/greetings-api-spring .
 # (the demo compose builds it with docker compose up --build)
 
-FROM maven:3.9-eclipse-temurin-25 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS build
 WORKDIR /build
 # the dependencies first, in their own layer: rebuilt only when the pom changes
 COPY pom.xml .
