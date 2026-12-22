@@ -208,3 +208,17 @@ func TestInactiveTokenIsRefused(t *testing.T) {
 		t.Fatalf("an inactive token was cached: %q", source)
 	}
 }
+
+// The catalog used for the introspection (and logged) is the configured one, first match in the scope order.
+func TestCredentialsReturnTheConfiguredCatalog(t *testing.T) {
+	in := NewIntrospector("http://unused", map[string]string{"prod": "secret", "sandbox": "other"}, http.DefaultClient)
+
+	name, secret, err := in.credentials(Claims{"scope": "openid unknown sandbox prod"})
+
+	if err != nil || name != "sandbox" || secret != "other" {
+		t.Fatalf("got %q %q %v", name, secret, err)
+	}
+	if _, _, err := in.credentials(Claims{"scope": "openid\nforged"}); err == nil {
+		t.Fatal("no catalog of the gateway: an error was expected")
+	}
+}

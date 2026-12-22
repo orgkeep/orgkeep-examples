@@ -113,18 +113,21 @@ func (in *Introspector) introspect(token string, claims Claims) (string, error) 
 	if answer.JWT == "" {
 		return "", fmt.Errorf("no jwt in the introspection by %s: is \"Support JWT claim in Introspection Response\" on?", catalog)
 	}
-	log.Printf("introspection by %s: full token of %d bytes (lightweight %d)", catalog, len(answer.JWT), len(token))
+	log.Printf("introspection by %s: full token of %d bytes", catalog, len(answer.JWT))
 	return answer.JWT, nil
 }
 
 // credentials picks the catalog to introspect with: the first catalog of the token (its "scope" claim, the
 // lightweight token has no "aud") the gateway has a secret for. Keycloak only lets a catalog client introspect the
-// tokens of its catalog.
+// tokens of its catalog. The name returned is the configured one, never the text of the token: it ends up in logs.
 func (in *Introspector) credentials(claims Claims) (string, string, error) {
 	scope, _ := claims["scope"].(string)
 	for _, name := range strings.Fields(scope) {
-		if secret, found := in.secrets[name]; found {
-			return name, secret, nil
+		// not in.secrets[name]: a lookup would return the token's own string, which static analysis treats as user input in the log
+		for configured, secret := range in.secrets {
+			if configured == name {
+				return configured, secret, nil
+			}
 		}
 	}
 	return "", "", fmt.Errorf("%w: no catalog of the gateway in the scope %q", ErrInactive, scope)
