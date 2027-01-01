@@ -20,7 +20,7 @@
     <properties>
         <maven.compiler.release>25</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <vertx.version>5.2.4</vertx.version>
+        <vertx.version>5.2.5</vertx.version>
         <!-- the library that reads the token, https://github.com/orgkeep/orgkeep-token -->
         <orgkeep-token.version>0.1.0</orgkeep-token.version>
         <main.class>org.orgkeep.demo.greetings.GreetingsApi</main.class>
